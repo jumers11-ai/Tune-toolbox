@@ -78,6 +78,10 @@ KOTLINC=/ścieżka/do/kotlinc tools/run-selftests.sh
 Immobilizer, przebieg, kod logowania (PIN), VIN i numer immobilizera z 512-bajtowego zrzutu kości 24C04.
 Każda wartość leży w dwóch kopiach — aplikacja zapisuje zawsze obie.
 
+Zrzut można wczytać z dysku albo **odczytać wprost ze sterownika** (ekran *Sterownik* → *Odczytaj EEPROM…*),
+tą samą drogą co odczyt wsadu: program ładowany do RAM-u sterownika, po surowym K-line. Zapisu do EEPROM-u w
+sterowniku nie ma i nie będzie, dopóki sam odczyt nie zostanie sprawdzony na prawdziwym sterowniku.
+
 ### Rozmowa ze sterownikiem
 
 | Ścieżka | Czego dotyczy |

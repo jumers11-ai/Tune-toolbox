@@ -371,6 +371,56 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
         }
     }
 
+    /**
+     * Odczyt pamięci EEPROM sterownika (24C04, 512 bajtów).
+     *
+     * To jest inna pamięć niż wsad: siedzą w niej immobilizer, przebieg, kod logowania i VIN, a nie mapy.
+     * Odczyt idzie tą samą drogą co odczyt wsadu — program ładowany do RAM-u sterownika, po surowym K-line —
+     * więc wymaga tego samego kabla i tej samej usługi pierwszoplanowej.
+     *
+     * Czego ten odczyt NIE robi: niczego nie zapisuje. Zapis do EEPROM-u ([Edc15VM.ReadWriteEeprom] z parami
+     * adres–wartość) nie jest tu podpięty i nie będzie, dopóki sam odczyt nie zostanie sprawdzony na
+     * prawdziwym sterowniku.
+     */
+    fun startEepromRead() {
+        state.runJob("Odczyt pamięci EEPROM…") {
+            beginJob("Odczyt EEPROM-u", isWrite = false)
+            try {
+                val bytes = withCable("Odczyt pamięci EEPROM — nie odłączaj niczego") { _, _, transport ->
+                    // Własna rozmowa, nie przez Edc15FlashTester: ta ścieżka nie ładuje programu sektorowego,
+                    // tylko budzi sterownik i wchodzi w sesję KWP2000, w której działa dostęp do EEPROM-u.
+                    val kwp = KwpCommon(transport)
+                    kwp.WakeUp(
+                        tunetoolbox.kline.EcuModules.EngineAddress,
+                        evenParity = false,
+                        isStopRequested = { j.stopRequested.get() },
+                    )
+                    tunetoolbox.flash.Edc15VM(kwp, tunetoolbox.kline.EcuModules.EngineAddress)
+                        .ReadWriteEeprom(filename = null)
+                }
+                if (bytes.size != 512) {
+                    j.status = "Sterownik zwrócił ${bytes.size} bajtów zamiast 512 — odczyt nie wygląda na pełny."
+                    j.statusKind = FlashStatus.Warn
+                } else {
+                    val name = suggestEepromReadName()
+                    // Zrzut trafia prosto do edytora EEPROM-u, a nie do sesji wsadu: to inny plik i inny ekran.
+                    state.openEeprom(bytes, name)
+                    j.percent = 100
+                    j.status = "Odczytano 512 bajtów EEPROM-u. Otwórz ekran „EEPROM”, żeby je zobaczyć, i zapisz " +
+                        "oryginał do pliku, zanim cokolwiek zmienisz."
+                    j.statusKind = FlashStatus.Ok
+                }
+            } catch (e: Exception) {
+                j.status = "Odczyt EEPROM-u nieudany: zajrzyj do logu."
+                j.statusKind = FlashStatus.Fail
+                throw e
+            } finally {
+                j.running = false
+                j.isWrite = false
+            }
+        }
+    }
+
     fun startRead() {
         val name = suggestEcuReadName()
         state.runJob("Odczyt pamięci sterownika…") {
@@ -735,6 +785,12 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     onClick = { startRead() },
                     modifier = Modifier.heightIn(min = 40.dp),
                 ) { Text("Odczytaj sterownik…", style = MaterialTheme.typography.labelLarge) }
+                // EEPROM to inna pamięć niż wsad — osobny przycisk, bo i zawartość, i ekran są inne.
+                SoftButton(
+                    enabled = !busy && devices.isNotEmpty(),
+                    onClick = { startEepromRead() },
+                    modifier = Modifier.heightIn(min = 40.dp),
+                ) { Text("Odczytaj EEPROM…", style = MaterialTheme.typography.labelLarge) }
                 // Zapis do sterownika jest jedyną akcją w aplikacji, która może zniszczyć sterownik —
                 // ma własny, czerwony przycisk, żeby nie dało się go pomylić z odczytem.
                 DangerButton(
@@ -1098,6 +1154,9 @@ private fun ecuMayPostNotifications(context: android.content.Context): Boolean =
 
 private fun suggestEcuReadName(): String =
     "EDC15-read-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".bin"
+
+private fun suggestEepromReadName(): String =
+    "EDC15-EEPROM-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".bin"
 
 private fun suggestEcuCorrectedName(): String =
     "EDC15-corrected-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".bin"

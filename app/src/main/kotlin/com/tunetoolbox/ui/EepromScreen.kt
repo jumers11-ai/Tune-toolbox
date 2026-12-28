@@ -60,9 +60,9 @@ fun EepromScreen(
         if (eeprom == null) {
             SectionCard("Wczytaj zrzut") {
                 Text(
-                    "Plik o rozmiarze dokładnie 512 bajtów, odczytany z kości 24C04 sterownika EDC15. " +
-                        "Aplikacja umie odczytać go ze sterownika po K-line, ale ten odczyt nie jest jeszcze " +
-                        "podpięty pod przycisk — na razie wczytuje się plik z dysku.",
+                    "Plik o rozmiarze dokładnie 512 bajtów. Albo wczytaj go z dysku, albo odczytaj wprost ze " +
+                        "sterownika: ekran „Sterownik” → „Odczytaj EEPROM…”. Odczyt ze sterownika idzie po " +
+                        "surowym K-line i wymaga kabla KKL, tak samo jak odczyt wsadu.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
