@@ -1,0 +1,9 @@
+<resources>
+    <!-- Wariant AMOLED: prawdziwa czerń, zgodna z AmoledScheme w Theme.kt, żeby przy starcie nie mignęła
+         jaśniejsza plansza ani pasek. -->
+    <style name="Theme.TuneToolbox" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowBackground">#000000</item>
+    </style>
+</resources>

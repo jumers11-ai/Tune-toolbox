@@ -1,0 +1,132 @@
+# kod	wartosc wewnetrzna ECU	opis
+# zrodlo: tablica zebrana z plikow przez projekt ECU tuner (Vagmulti), MIT
+P0101	16485	Mass or Volume Air Flow Circuit Range/Performance
+P0116	16500	Engine Coolant Temperature Circuit - Range/Performance Problem
+P0197	16581	Engine Oil Temperature Sensor Low
+P0198	16582	Engine Oil Temperature Sensor High
+P0300	16684	Random Misfire Detected - Any Cylinder
+P0301	16685	Cylinder #1 - Misfire Detected
+P0302	16686	Cylinder #2 - Misfire Detected
+P0303	16687	Cylinder #3 - Misfire Detected
+P0304	16688	Cylinder #4 - Misfire Detected
+P0305	16689	Cylinder #5 - Misfire Detected
+P0306	16690	Cylinder #6 - Misfire Detected
+P0321	16705	Ignition/Distributor Engine Speed Input Circuit Range/Performance
+P0322	16706	Ignition/Distributor Engine Speed Input Circuit - No Signal
+P0380	16764	Glow Plug/Heater Circuit "A"
+P0501	16885	Vehicle Speed Sensor - Range/Performance
+P0562	16947	Battery Voltage - Low
+P0563	16946	Battery Voltage - High
+P05DC	9500	
+P0605	16989	Internal Control Module Read Only Memory (EPROM) Error
+P0606	16990	PCM Processor - Fault
+P0FA0	6000	
+P1144	17552	
+P1145	17553	
+P1146	17554	
+P1155	17563	
+P1156	17564	
+P1157	17565	
+P1160	17568	
+P1161	17569	
+P1162	17570	
+P1163	17571	
+P1164	17572	
+P1255	17663	
+P1256	17664	
+P1260	17668	
+P1261	17669	
+P1262	17670	
+P1263	17671	
+P1264	17672	
+P1265	17673	
+P1266	17674	
+P1267	17675	
+P1268	17676	
+P1269	17677	
+P1270	17678	
+P1271	17679	
+P1272	17680	
+P1273	17681	
+P1274	17682	
+P1275	17683	
+P1276	17684	
+P1277	17685	
+P1292	17700	
+P1293	17701	
+P1387	17795	
+P1402	17810	EGR Valve Circuit - Short to B+
+P1441	17849	EGR Valve (N18)
+P1502	17910	Fuel Pump Relay Circuit - Short to B+
+P1503	17911	
+P1523	17931	
+P1524	17932	
+P1540	17948	
+P1546	17954	
+P1549	17957	
+P1556	17964	
+P1557	17965	
+P1569	16955	
+P1570	17978	
+P1586	17994	
+P1588	17996	
+P1592	18000	
+P1600	18008	Power Supply (B+) Terminal 15 - Low Voltage
+P1601	18009	
+P1602	18017	Power Supply (B+) Terminal 30 - Low Voltage
+P1612	18020	ECM - Incorrectly Coded
+P1616	18024	
+P1617	18025	
+P1618	18026	
+P1619	18027	
+P1625	18033	
+P1626	18034	
+P1630	18038	
+P1631	18039	
+P1632	18040	
+P1633	18041	
+P1634	18042	
+P1635	18043	
+P1636	18044	
+P1637	18045	
+P1639	18047	
+P1640	18048	
+P1648	18056	
+P1649	18057	
+P1650	18058	
+P1654	18062	
+P1656	18064	
+P1657	18065	
+P1659	18067	
+P1663	18071	
+P1664	18072	
+P1666	18074	
+P1667	18075	
+P1668	18076	
+P1669	18077	
+P1672	18080	
+P1682	18090	
+P1693	18101	
+P1694	18102	
+P2323	8995	Ignition Coil -H- Secondary Circuit
+P3000	19456	
+P3001	19457	
+P3002	19458	
+P3003	19459	
+P3004	19460	
+P3005	19461	
+P3006	19462	
+P3007	19463	
+P3009	19465	
+P3010	19466	
+P3103	19559	
+P3104	19560	
+P3105	19561	Valve for Intake Manifold Flap (N239)
+P3130	19586	
+P3131	19587	
+P3A98	15000	
+U300E	733	Rear Foot Well Left Vent Motor - Position Sensor -G141
+U3204	1277	ABS Hydraulic Pump Relay -J185
+U395A	62018	
+U3EE7	1437	
+U3EF2	829	
