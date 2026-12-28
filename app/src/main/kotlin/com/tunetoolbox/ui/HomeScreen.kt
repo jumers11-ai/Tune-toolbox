@@ -114,8 +114,9 @@ fun HomeScreen(state: AppState, onOpenFile: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 NavTile(AppIcon.Chip, "EEPROM", Modifier.weight(1f)) { state.go(Screen.Eeprom) }
+                NavTile(AppIcon.Sliders, "Multimapa", Modifier.weight(1f)) { state.go(Screen.Multimap) }
                 NavTile(AppIcon.Tools, "Narzędzia", Modifier.weight(1f)) { state.goRoot(Screen.Tools) }
-                Spacer(Modifier.weight(2f))
+                Spacer(Modifier.weight(1f))
             }
         }
 

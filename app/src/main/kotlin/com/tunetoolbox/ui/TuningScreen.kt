@@ -126,6 +126,20 @@ fun TuningScreen(state: AppState) {
             )
         }
 
+        // ------------------------------------------------------------- multimapa
+        SectionCard("Multimapa", accent = FailRed) {
+            Text(
+                "Przełącznik 2–3 zestawów map w sterowniku. To jedyna operacja w tej aplikacji, która dokłada " +
+                    "do oprogramowania sterownika własną procedurę — ma własny ekran, bo wymaga osobnego " +
+                    "przygotowania wsadu i osobnej zgody.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(12.dp))
+            SoftButton(onClick = { state.go(com.tunetoolbox.Screen.Multimap) }) {
+                Text("Otwórz multimapę", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+
         // ----------------------------------------------------- kody usterek we wsadzie
         DtcInFileCard(state)
     }

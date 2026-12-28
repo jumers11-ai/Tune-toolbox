@@ -53,6 +53,7 @@ import com.tunetoolbox.ui.DefinitionsScreen
 import com.tunetoolbox.ui.Edc16Screen
 import com.tunetoolbox.ui.EepromScreen
 import com.tunetoolbox.ui.HomeScreen
+import com.tunetoolbox.ui.MultimapScreen
 import com.tunetoolbox.ui.EcuScreen
 import com.tunetoolbox.ui.AdaptationScreen
 import com.tunetoolbox.ui.OutputTestScreen
@@ -245,6 +246,7 @@ private fun App(state: AppState = viewModel()) {
                 )
                 is Screen.Uds -> UdsScreen(state)
                 is Screen.Tuning -> TuningScreen(state)
+                is Screen.Multimap -> MultimapScreen(state)
                 is Screen.Eeprom -> EepromScreen(
                     state = state,
                     onOpen = { eepromLauncher.launch(arrayOf("*/*")) },
@@ -362,7 +364,8 @@ private fun BottomBar(state: AppState) {
             selected = state.screen is Screen.Files || state.screen is Screen.Edc16)
         NavTab(state, Screen.MapList, AppIcon.Maps, "Mapy", enabled = hasFile && idle,
             selected = state.screen is Screen.MapList || state.screen is Screen.MapEditor ||
-                state.screen is Screen.Definitions || state.screen is Screen.Tuning)
+                state.screen is Screen.Definitions || state.screen is Screen.Tuning ||
+                state.screen is Screen.Multimap)
         NavTab(state, Screen.Live, AppIcon.Obd, "Diagnoza", enabled = idle,
             selected = state.screen is Screen.Live || state.screen is Screen.Faults ||
                 state.screen is Screen.Adaptation || state.screen is Screen.Obd ||

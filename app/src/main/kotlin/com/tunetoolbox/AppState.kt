@@ -49,6 +49,9 @@ sealed interface Screen {
 
     /** Edytor pamięci EEPROM sterownika: immobilizer, przebieg, kod logowania. */
     data object Eeprom : Screen
+
+    /** Multimapa: przełącznik zestawów map w sterowniku. */
+    data object Multimap : Screen
     data class Hex(val address: Int) : Screen
 }
 
@@ -953,6 +956,123 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 val cells = tunetoolbox.tuning.MapTools.syncMaps(img, pairs)
                 "skopiowane ${pairs.size} map ($cells komórek) z banku 0x${source.toString(16)}."
             }
+        }
+    }
+
+    // ------------------------------------------------------------------------ multimapa
+    /**
+     * Stan wsadu z punktu widzenia multimapy; null znaczy „jeszcze nie czytano”.
+     *
+     * Trzymany osobno i odświeżany wprost, bo samo czytanie jest kosztowne (przelicza sumy wszystkich bloków),
+     * a przede wszystkim dlatego, że ekran ma pokazywać stan z konkretnej chwili, a nie przeliczać się w tle
+     * przy każdej zmianie.
+     */
+    var multimapAnalysis: tunetoolbox.multimap.Multimap.Analysis? by mutableStateOf(null)
+        private set
+
+    var multimapProfile: tunetoolbox.multimap.Multimap.Profile by
+        mutableStateOf(tunetoolbox.multimap.Multimap.Profile.Clutch)
+
+    var multimapPersist: Boolean by mutableStateOf(true)
+
+    var multimapGauge: Boolean by mutableStateOf(true)
+
+    /** Czyta wsad pod kątem multimapy. Niczego nie zmienia. */
+    fun multimapAnalyze() {
+        val s = session ?: return
+        runJob("Czytanie wsadu\u2026") {
+            val a = withContext(Dispatchers.Default) { tunetoolbox.multimap.Multimap.analyze(s.image) }
+            multimapAnalysis = a
+            toast = when {
+                a.installed -> "Multimapa jest już w tym pliku (profil: ${a.profile?.label ?: "nierozpoznany"})."
+                a.blocker != null -> a.blocker
+                else -> "Wsad nadaje się do instalacji multimapy."
+            }
+        }
+    }
+
+    /**
+     * Instaluje multimapę. Zapis jest jednym krokiem cofnięcia, a sumy kontrolne przelicza sama instalacja.
+     *
+     * Odmowa z rdzenia ([tunetoolbox.multimap.Multimap.MultimapException]) nie zmienia wsadu, więc jest tu
+     * pokazywana jako komunikat, a nie jako błąd zadania.
+     */
+    fun multimapInstall() {
+        val s = session ?: return
+        val options = tunetoolbox.multimap.Multimap.Options(
+            profile = multimapProfile,
+            persist = multimapPersist,
+            gauge = multimapGauge,
+        )
+        var message: String? = null
+        var failure: String? = null
+        val changed = mutate("Instalacja multimapy (${multimapProfile.label})") { img ->
+            try {
+                val r = tunetoolbox.multimap.Multimap.install(img, options)
+                message = "Procedura pod 0x%05X, skok z 0x%05X, przeliczonych sum: %d."
+                    .format(r.stubOffset, r.hookOffset, r.checksumsChanged)
+            } catch (e: tunetoolbox.multimap.Multimap.MultimapException) {
+                failure = e.message
+            }
+        }
+        when {
+            failure != null -> toast = failure
+            changed -> {
+                toast = "Multimapa zainstalowana. " + message.orEmpty()
+                multimapAnalyze()
+            }
+            else -> toast = "Nic się nie zmieniło."
+        }
+    }
+
+    /** Kopiuje bank startowy do pustych banków — żeby przełącznik miał co przełączać. */
+    fun multimapCloneBanks() {
+        val s = session ?: return
+        val a = multimapAnalysis ?: return
+        val empty = a.banks.filter { it.empty && it.dpp != 0x3C }.map { it.dpp }
+        if (empty.isEmpty()) {
+            toast = "Nie ma pustych banków do wypełnienia."
+            return
+        }
+        var log: List<String> = emptyList()
+        var failure: String? = null
+        val changed = mutate("Kopiowanie banku startowego") { img ->
+            try {
+                log = tunetoolbox.multimap.Multimap.cloneBank(img, 0x3C, empty, overwrite = false)
+            } catch (e: tunetoolbox.multimap.Multimap.MultimapException) {
+                failure = e.message
+            }
+        }
+        when {
+            failure != null -> toast = failure
+            changed -> {
+                toast = "Skopiowano do ${log.size} banków. Popraw sumy kontrolne na ekranie „Wsad”."
+                multimapAnalyze()
+            }
+            else -> toast = "Nic się nie zmieniło."
+        }
+    }
+
+    /** Usuwa bramkę VIN z już zainstalowanej procedury (wsad od kogoś innego). */
+    fun multimapStripVin() {
+        val s = session ?: return
+        var message: String? = null
+        var failure: String? = null
+        val changed = mutate("Usunięcie bramki VIN") { img ->
+            try {
+                val n = tunetoolbox.multimap.Multimap.stripVin(img)
+                message = "Przeliczonych sum: $n."
+            } catch (e: tunetoolbox.multimap.Multimap.MultimapException) {
+                failure = e.message
+            }
+        }
+        when {
+            failure != null -> toast = failure
+            changed -> {
+                toast = "Bramka VIN usunięta. " + message.orEmpty()
+                multimapAnalyze()
+            }
+            else -> toast = "Bramka VIN była już usunięta."
         }
     }
 

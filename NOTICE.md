@@ -13,7 +13,7 @@ przechodzi na całość.
 | Edytor map, wykrywanie map i sum kontrolnych EDC15P, łatki, kalkulatory | VAGEDCSuitePlus (kod źródłowy dostarczony przez użytkownika) | — |
 | Kroje pisma Barlow, Saira Semi Condensed i JetBrains Mono | Google Fonts / JetBrains | SIL Open Font License 1.1 |
 | Baza 11 140 opisów kodów usterek, definicje sterowników (`ecudefs`), katalog numerów części, sumy kontrolne **EDC16 (MPC56x)** i **ME7**, import **XDF**, warstwa **UDS** | [OpenTune](https://github.com/ebjerk01/opentune) (w wariancie „Kazik Tune”) | GPL-3.0-or-later |
-| Nastawienia **Stage 1/2/3** wraz z modelem masy powietrza i λ, tabela 71 silników, ogranicznik obrotów (SVRL), immobilizer we wsadzie, kontrola sum kontrolnych przy starcie, narzędzia N75, skalowanie masy powietrza i osi, wyrównywanie banków kodu, wyłączanie rekordów kodów usterek we wsadzie | **ECU tuner** / Vagmulti (kod źródłowy dostarczony przez użytkownika) | MIT |
+| Nastawienia **Stage 1/2/3** wraz z modelem masy powietrza i λ, tabela 71 silników, ogranicznik obrotów (SVRL), immobilizer we wsadzie, kontrola sum kontrolnych przy starcie, narzędzia N75, skalowanie masy powietrza i osi, wyrównywanie banków kodu, wyłączanie rekordów kodów usterek we wsadzie, **multimapa** (bloki kodu, punkt zaczepienia, kopiowanie banków, bramka VIN) wraz z silnikiem pieczętowania wsadu | **ECU tuner** / Vagmulti (kod źródłowy dostarczony przez użytkownika) | MIT |
 | Cały edytor **pamięci EEPROM** (immobilizer, przebieg, kod logowania, VIN, numer immobilizera) | [Bosch EDC15 EEPROM Tool](https://github.com/muki01/Bosch_EDC15_EEPROM_Tool), muki01 | GPL-3.0 |
 | Szablon definicji XDF (`app/src/main/assets/templates/custom-definition-template.xdf`) | [Nexum Studio](https://github.com/tehfalcon-vw/Nexum-Studio) | plik przykładowy z repozytorium wydania; kodu źródłowego ten projekt nie publikuje |
 
@@ -89,8 +89,12 @@ ME7Sum  Copyright (c) 360trev and nyet.  BSD licence.
 
 ### ECU tuner (Vagmulti) — MIT
 
-Z tego projektu pochodzą narzędzia strojeniowe w `core/src/main/kotlin/tunetoolbox/tuning/` oraz tabele
+Z tego projektu pochodzą narzędzia strojeniowe w `core/src/main/kotlin/tunetoolbox/tuning/`, multimapa wraz z
+silnikiem pieczętowania wsadu w `core/src/main/kotlin/tunetoolbox/multimap/` oraz tabele
 `core/src/main/resources/tuning/engines.tsv` i `dtc_master.tsv`.
+
+Bloki kodu multimapy (`MultimapStubs.kt`) to **skompilowane procedury dla rdzenia C167**, przeniesione bajt w
+bajt z `web/mm_core.js`. Nie są tłumaczone ani przebudowywane: to kod, który wykona sterownik.
 
 ```
 MIT License
