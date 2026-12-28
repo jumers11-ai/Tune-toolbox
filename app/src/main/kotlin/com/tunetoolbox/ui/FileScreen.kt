@@ -204,7 +204,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                                 session.fixChecksumsAll("Poprawa sum kontrolnych")
                             }
                             checksumReport = r
-                            state.revision = session.revision
+                            // Licznik wersji podbija runJob na końcu zadania — ekran przerysuje się sam.
                             state.toast = when {
                                 r.refusal != null -> r.refusal
                                 r.allOk -> "Sumy kontrolne poprawione (${r.fixes.size} zmian)."
