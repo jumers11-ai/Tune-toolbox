@@ -109,6 +109,50 @@ fun EepromScreen(
             }
         }
 
+        // ------------------------------------------------------- spójność i sumy pliku
+        val integrity = remember(eeprom, state.eepromRevision) { eeprom.integrity() }
+        SectionCard(
+            title = "Spójność i sumy",
+            trailing = {
+                StatusPill(
+                    if (integrity.allCopiesMatch) "kopie zgodne" else "kopie rozjechane",
+                    if (integrity.allCopiesMatch) OkGreen else FailRed,
+                )
+            },
+        ) {
+            for (f in integrity.fields) {
+                KeyValue(
+                    f.label + (if (f.modified) " · zmienione" else ""),
+                    f.value + (if (f.copiesMatch) "" else "  ⚠ kopie różne"),
+                    mono = false,
+                    valueColor = when {
+                        !f.copiesMatch -> FailRed
+                        f.modified -> WarnAmber
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                Text(
+                    "0x%04X i 0x%04X, %d B".format(f.offsetA, f.offsetB, f.length),
+                    style = TechStyle,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            KeyValue("CRC-32 zawartości", integrity.crc32Text)
+            if (integrity.crc32 != integrity.originalCrc32) {
+                KeyValue("CRC-32 wczytanego", integrity.originalCrc32Text, valueColor = Muted)
+            }
+            KeyValue("SHA-256", integrity.sha256.take(16) + "…")
+            Spacer(Modifier.height(10.dp))
+            Hint(
+                "Nad tymi polami NIE MA sumy kontrolnej — widać to na plikach odniesienia: zmiana immobilizera " +
+                    "czy przebiegu daje pliki różniące się wyłącznie bajtami tych pól. Spójności pilnują dwie " +
+                    "inne rzeczy: każda wartość leży w dwóch kopiach, które sterownik porównuje (aplikacja " +
+                    "zapisuje zawsze obie), a rekordy immobilizera sprawdza i poprawia samo oprogramowanie " +
+                    "sterownika po starcie. CRC-32 i SHA-256 powyżej to sumy samego pliku, nie część formatu " +
+                    "EEPROM-u: służą do odróżnienia dwóch zrzutów i do potwierdzenia zapisu.",
+            )
+        }
+
         // ------------------------------------------------------------------ dane pojazdu
         SectionCard("Dane pojazdu", accent = MaterialTheme.colorScheme.outline) {
             KeyValue("VIN", eeprom.vin ?: "nie odczytano")
@@ -268,8 +312,56 @@ fun EepromScreen(
             )
         }
 
+        // -------------------------------------------------------- zapis do sterownika
+        SectionCard("Zapis do sterownika", accent = if (eeprom.isModified) WarnAmber else MaterialTheme.colorScheme.outline) {
+            val changes = remember(eeprom, state.eepromRevision) { eeprom.changeSummary() }
+            if (changes.isEmpty()) {
+                Text(
+                    "Nic nie zmieniono, więc nie ma czego zapisywać do sterownika.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text("Do zapisania:", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(6.dp))
+                for (c in changes) {
+                    Text("• $c", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 1.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Zapis uruchamia się na ekranie „Sterownik” przyciskiem „Zapisz EEPROM…”, bo to tam leży " +
+                        "obsługa kabla i usługa, która nie pozwala Androidowi ubić aplikacji w trakcie.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Wysłane zostaną wyłącznie zmienione bajty. Przed zapisem aplikacja odczyta EEPROM ze " +
+                        "sterownika i porówna numer immobilizera oraz VIN z tym zrzutem — przy niezgodności nie " +
+                        "wyśle nic, bo wgranie zrzutu z innego auta jest najgorszą rzeczą, jaka może się tu " +
+                        "zdarzyć.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarnAmber,
+                )
+            }
+
+            val backup = state.eepromBackup
+            if (backup != null) {
+                Spacer(Modifier.height(14.dp))
+                Text("Kopia sprzed ostatniego zapisu", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "512 bajtów odczytanych ze sterownika tuż przed zapisem. To jedyna droga powrotu — zapisz ją.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                PrimaryButton(onClick = { onSaveAs(backup, state.eepromBackupName.ifBlank { "eeprom-kopia.bin" }) }) {
+                    Text("Zapisz kopię", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
         // ------------------------------------------------------------------ zapis
-        SectionCard("Zapis") {
+        SectionCard("Zapis do pliku") {
             Text(
                 if (eeprom.isModified) "Zmienione wartości są w pamięci; plik na dysku jest nietknięty."
                 else "Nic nie zmieniono.",

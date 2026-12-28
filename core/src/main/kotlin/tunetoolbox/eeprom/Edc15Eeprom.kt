@@ -21,10 +21,28 @@ package tunetoolbox.eeprom
  * Przebieg jest polem **28-bitowym**: trzy młodsze bajty plus młodszy półbajt czwartego. Starszy półbajt
  * czwartego bajtu należy do czegoś innego i przy zapisie jest zachowywany bez zmian.
  *
+ * # Co tu pełni rolę sumy kontrolnej
+ *
+ * **Nad polami, które ta klasa edytuje, nie ma sumy kontrolnej.** Widać to wprost na plikach odniesienia
+ * narzędzia źródłowego: zmiana immobilizera i zmiana przebiegu dają pliki różniące się **wyłącznie** bajtami
+ * tych pól — gdyby obejmowała je jakakolwiek suma, zmieniłaby się razem z nimi.
+ *
+ * Spójności pilnują dwie inne rzeczy i obie są tu obsłużone:
+ *
+ * 1. **Dwie kopie każdej wartości**, które sterownik porównuje ze sobą. Zapis zawsze idzie w obie; [integrity]
+ *    pokazuje, czy w odczytanym zrzucie się zgadzają.
+ * 2. **Sam sterownik**: rekordy immobilizera są przez jego oprogramowanie sprawdzane i poprawiane po starcie
+ *    (bajty stanu potrafią same się zmienić). Dlatego zapis do sterownika weryfikuje się odczytem kontrolnym
+ *    **w tej samej sesji, przed restartem** — po restarcie odczyt może się legalnie różnić.
+ *
+ * [integrity] podaje też sumy **samego pliku** (CRC-32 i SHA-256). Nie są one częścią formatu EEPROM-u; służą
+ * do odróżnienia dwóch zrzutów od siebie i do potwierdzenia, że to, co wróciło ze sterownika, jest tym, co
+ * zostało wysłane.
+ *
  * # Czego ta klasa nie robi
  *
- * Nie liczy sum kontrolnych EEPROM-u (ten układ ich nie ma) i nie zgaduje przy nierozpoznanych bajtach: stan
- * immobilizera spoza dwóch znanych wartości to [ImmoState.Unknown], a nie „pewnie włączony".
+ * Nie zgaduje przy nierozpoznanych bajtach: stan immobilizera spoza dwóch znanych wartości to
+ * [ImmoState.Unknown], a nie „pewnie włączony".
  */
 class Edc15Eeprom private constructor(bytes: ByteArray) {
 
@@ -188,6 +206,169 @@ class Edc15Eeprom private constructor(bytes: ByteArray) {
         return out
     }
 
+    // -------------------------------------------------- spójność, sumy i zmiany do zapisu
+
+    /** Jedno pole zrzutu i stan jego dwóch kopii. */
+    class FieldCheck(
+        val field: Field,
+        val label: String,
+        val offsetA: Int,
+        val offsetB: Int,
+        val length: Int,
+        /** Czy obie kopie są zgodne. */
+        val copiesMatch: Boolean,
+        /** Wartość do pokazania. */
+        val value: String,
+        /** Czy to pole zostało w tej sesji zmienione. */
+        val modified: Boolean,
+    )
+
+    /** Co wiadomo o spójności zrzutu i jak go odróżnić od innego. */
+    class IntegrityReport(
+        val fields: List<FieldCheck>,
+        val warnings: List<String>,
+        /** CRC-32 bieżącej zawartości — krótki odcisk do porównania dwóch zrzutów. */
+        val crc32: Long,
+        /** SHA-256 bieżącej zawartości, w zapisie szesnastkowym. */
+        val sha256: String,
+        /** CRC-32 zrzutu w stanie, w jakim został wczytany. */
+        val originalCrc32: Long,
+    ) {
+        /** Czy wszystkie pary kopii się zgadzają. */
+        val allCopiesMatch: Boolean get() = fields.all { it.copiesMatch }
+
+        val crc32Text: String get() = "%08X".format(crc32)
+        val originalCrc32Text: String get() = "%08X".format(originalCrc32)
+
+        val summary: String
+            get() = when {
+                warnings.isNotEmpty() -> "Zrzut wymaga uwagi: ${warnings.size} rzeczy nie wygląda typowo."
+                allCopiesMatch -> "Wszystkie pola mają zgodne obie kopie."
+                else -> "Co najmniej jedno pole ma rozjechane kopie."
+            }
+    }
+
+    /**
+     * Stan spójności zrzutu.
+     *
+     * Nie jest to „sprawdzenie sumy kontrolnej", bo nad tymi polami sumy nie ma — to sprawdzenie tego, czym
+     * sterownik faktycznie się posługuje: czy obie kopie każdej wartości są zgodne i czy zawartość mieści się
+     * w tym, co da się odczytać.
+     */
+    fun integrity(): IntegrityReport {
+        val fields = listOf(
+            FieldCheck(
+                field = Field.Immobilizer,
+                label = "Immobilizer",
+                offsetA = IMMO_OFFSET, offsetB = IMMO_MIRROR_OFFSET, length = 1,
+                copiesMatch = data[IMMO_OFFSET] == data[IMMO_MIRROR_OFFSET],
+                value = when (immo) {
+                    ImmoState.On -> "włączony"
+                    ImmoState.Off -> "wyłączony"
+                    ImmoState.Unknown -> "0x%02X / 0x%02X".format(
+                        data[IMMO_OFFSET].toInt() and 0xFF,
+                        data[IMMO_MIRROR_OFFSET].toInt() and 0xFF,
+                    )
+                },
+                modified = isFieldModified(Field.Immobilizer),
+            ),
+            FieldCheck(
+                field = Field.Odometer,
+                label = "Przebieg",
+                offsetA = ODOMETER_OFFSET, offsetB = ODOMETER_MIRROR_OFFSET, length = 4,
+                copiesMatch = readOdometer(data, ODOMETER_OFFSET) == readOdometer(data, ODOMETER_MIRROR_OFFSET),
+                value = "%,d km".format(odometerKm),
+                modified = isFieldModified(Field.Odometer),
+            ),
+            FieldCheck(
+                field = Field.LoginCode,
+                label = "Kod logowania",
+                offsetA = LOGIN_CODE_OFFSET, offsetB = LOGIN_CODE_MIRROR_OFFSET, length = 2,
+                copiesMatch = rangeEquals(data, LOGIN_CODE_OFFSET, data, LOGIN_CODE_MIRROR_OFFSET, 2),
+                value = loginCodeText,
+                modified = isFieldModified(Field.LoginCode),
+            ),
+        )
+        return IntegrityReport(
+            fields = fields,
+            warnings = warnings(),
+            crc32 = crc32Of(data),
+            sha256 = sha256Of(data),
+            originalCrc32 = crc32Of(original),
+        )
+    }
+
+    /**
+     * Bajty, które różnią się od wczytanego oryginału: pary (adres, wartość).
+     *
+     * To jest dokładnie to, co trzeba wysłać do sterownika — i **tylko** to. Zapis całych 512 bajtów oznaczałby
+     * przepisanie liczników i danych adaptacyjnych, których ta aplikacja nie rozumie; zapis samych zmienionych
+     * bajtów zostawia je nietknięte.
+     */
+    fun changedBytes(): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        for (i in data.indices) {
+            if (data[i] != original[i]) out.add(i to (data[i].toInt() and 0xFF))
+        }
+        return out
+    }
+
+    /** Zmiany opisane słowami, do pokazania przed zapisem do sterownika. */
+    fun changeSummary(): List<String> {
+        val out = ArrayList<String>()
+        if (isFieldModified(Field.Immobilizer)) {
+            out.add(
+                "Immobilizer: " + stateName(originalImmo) + " → " + stateName(immo) +
+                    " (0x%04X i 0x%04X)".format(IMMO_OFFSET, IMMO_MIRROR_OFFSET),
+            )
+        }
+        if (isFieldModified(Field.Odometer)) {
+            out.add(
+                "Przebieg: %,d km → %,d km (0x%04X i 0x%04X)".format(
+                    originalOdometerKm, odometerKm, ODOMETER_OFFSET, ODOMETER_MIRROR_OFFSET,
+                ),
+            )
+        }
+        if (isFieldModified(Field.LoginCode)) {
+            out.add(
+                "Kod logowania: %05d → %05d (0x%04X i 0x%04X)".format(
+                    originalLoginCode, loginCode, LOGIN_CODE_OFFSET, LOGIN_CODE_MIRROR_OFFSET,
+                ),
+            )
+        }
+        return out
+    }
+
+    private fun stateName(s: ImmoState): String = when (s) {
+        ImmoState.On -> "włączony"
+        ImmoState.Off -> "wyłączony"
+        ImmoState.Unknown -> "nierozpoznany"
+    }
+
+    /**
+     * Porównuje odczyt kontrolny ze sterownika z tym, co miało zostać zapisane.
+     *
+     * Sprawdzane są **wyłącznie adresy, pod które szedł zapis**. Reszta zrzutu może się legalnie różnić:
+     * sterownik prowadzi w EEPROM-ie własne liczniki, a rekordy immobilizera sam sprawdza i poprawia.
+     *
+     * @param readBack zrzut odczytany ze sterownika po zapisie.
+     * @return lista niezgodności, pusta gdy wszystko się zgadza.
+     */
+    fun verifyWrite(readBack: ByteArray): List<String> {
+        val problems = ArrayList<String>()
+        if (readBack.size != SIZE) {
+            problems.add("Odczyt kontrolny ma ${readBack.size} bajtów zamiast $SIZE.")
+            return problems
+        }
+        for ((address, value) in changedBytes()) {
+            val got = readBack[address].toInt() and 0xFF
+            if (got != value) {
+                problems.add("0x%04X: zapisano 0x%02X, sterownik zwrócił 0x%02X.".format(address, value, got))
+            }
+        }
+        return problems
+    }
+
     // ---------------------------------------------------------------- wnętrze
 
     private fun readText(offset: Int, length: Int): String? {
@@ -296,6 +477,18 @@ class Edc15Eeprom private constructor(bytes: ByteArray) {
             data[offset + 2] = (value ushr 16).toByte()
             data[offset + 3] = (value ushr 24).toByte()
         }
+
+        /** CRC-32 zawartości — krótki odcisk, nie część formatu EEPROM-u. */
+        fun crc32Of(bytes: ByteArray): Long {
+            val crc = java.util.zip.CRC32()
+            crc.update(bytes)
+            return crc.value
+        }
+
+        /** SHA-256 zawartości, w zapisie szesnastkowym. */
+        fun sha256Of(bytes: ByteArray): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
 
         private fun rangeEquals(a: ByteArray, aOffset: Int, b: ByteArray, bOffset: Int, length: Int): Boolean {
             for (i in 0 until length) if (a[aOffset + i] != b[bOffset + i]) return false

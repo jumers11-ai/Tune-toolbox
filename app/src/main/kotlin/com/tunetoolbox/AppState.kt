@@ -845,6 +845,25 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     fun eepromRevertAll() = onEeprom { it.revertAll() }
 
+    /**
+     * Uznaje bieżącą zawartość za nowy stan wyjściowy — wołane po potwierdzonym zapisie do sterownika.
+     *
+     * Bez tego edytor dalej pokazywałby zapisane już wartości jako „niezapisane zmiany”, co przy drugim
+     * naciśnięciu zapisu wysłałoby je do sterownika jeszcze raz.
+     */
+    fun eepromAcceptChanges() = onEeprom { it.acceptChanges() }
+
+    /**
+     * Kopia EEPROM-u pobrana ze sterownika **przed** zapisem; null, gdy zapisu nie było.
+     *
+     * To jedyna droga powrotu, jeśli zapis okaże się pomyłką, więc leży tu do zapisania na dysk, a nie znika
+     * po zakończeniu zadania.
+     */
+    var eepromBackup: ByteArray? by mutableStateOf(null)
+
+    /** Nazwa zaproponowana dla kopii sprzed zapisu. */
+    var eepromBackupName: String by mutableStateOf("")
+
     // ----------------------------------------------------------------------- strojenie
     /** Kod silnika wybrany do planu Stage — zapamiętywany, bo auto się nie zmienia między uruchomieniami. */
     var tuningEngineCode: String by mutableStateOf(prefs.getString("tuningEngine", "") ?: "")

@@ -421,6 +421,163 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
         }
     }
 
+    /**
+     * Zapis zmienionych wartości EEPROM-u do sterownika.
+     *
+     * Przebieg jest celowo dwuetapowy, w dwóch osobnych sesjach:
+     *
+     * 1. **Odczyt kontrolny przed zapisem** i porównanie tożsamości: numer immobilizera i VIN ze sterownika
+     *    muszą zgadzać się z tymi w edytowanym zrzucie. To jest zabezpieczenie przed najgorszym możliwym
+     *    błędem — wgraniem do auta zrzutu z innego auta. Gdy się nie zgadzają, zapis nie rusza.
+     * 2. **Zapis samych zmienionych bajtów**, z kopią zapasową pobraną przez sam rdzeń przed zapisem i z
+     *    odczytem kontrolnym jeszcze w tej samej sesji, przed restartem sterownika.
+     *
+     * Dlaczego odczyt kontrolny przed restartem: oprogramowanie sterownika po starcie samo sprawdza i poprawia
+     * rekordy immobilizera, więc odczyt po restarcie może się legalnie różnić od tego, co wysłano.
+     */
+    fun startEepromWrite() {
+        val eeprom = state.eeprom
+        if (eeprom == null) {
+            state.toast = "Najpierw wczytaj albo odczytaj zrzut EEPROM-u."
+            return
+        }
+        val changes = eeprom.changedBytes()
+        if (changes.isEmpty()) {
+            state.toast = "W zrzucie nic nie zmieniono — nie ma czego zapisywać."
+            return
+        }
+        state.runJob("Zapis EEPROM-u…") {
+            beginJob("Zapis EEPROM-u", isWrite = true)
+            try {
+                // --- etap 1: kto tam siedzi
+                j.status = "Odczyt kontrolny przed zapisem…"
+                j.statusKind = FlashStatus.Normal
+                val current = withCable("Odczyt kontrolny EEPROM-u — nie odłączaj niczego") { _, _, transport ->
+                    val kwp = KwpCommon(transport)
+                    kwp.WakeUp(
+                        tunetoolbox.kline.EcuModules.EngineAddress,
+                        evenParity = false,
+                        isStopRequested = { j.stopRequested.get() },
+                    )
+                    tunetoolbox.flash.Edc15VM(kwp, tunetoolbox.kline.EcuModules.EngineAddress)
+                        .ReadWriteEeprom(filename = null)
+                }
+                if (current.size != 512) {
+                    throw java.io.IOException(
+                        "Odczyt kontrolny zwrócił ${current.size} bajtów zamiast 512. Do sterownika nie " +
+                            "wysłano żadnego zapisu.",
+                    )
+                }
+                val inEcu = tunetoolbox.eeprom.Edc15Eeprom.fromBytes(current)
+                val idEcu = inEcu.immobilizerId
+                val idFile = eeprom.immobilizerId
+                if (idEcu != null && idFile != null && idEcu != idFile) {
+                    throw java.io.IOException(
+                        "Zrzut w edytorze jest z innego sterownika: numer immobilizera w aucie to $idEcu, a w " +
+                            "pliku $idFile. Do sterownika nie wysłano żadnego zapisu.",
+                    )
+                }
+                val vinEcu = inEcu.vin
+                val vinFile = eeprom.vin
+                if (vinEcu != null && vinFile != null && vinEcu != vinFile) {
+                    throw java.io.IOException(
+                        "Zrzut w edytorze jest z innego auta: VIN w sterowniku to $vinEcu, a w pliku $vinFile. " +
+                            "Do sterownika nie wysłano żadnego zapisu.",
+                    )
+                }
+                if (idEcu == null && vinEcu == null) {
+                    j.lines.add(
+                        "Sterownik nie podał ani numeru immobilizera, ani VIN-u — nie da się potwierdzić, że " +
+                            "zrzut jest z tego auta. Zapis idzie dalej, bo tak zdecydowałeś, ale to jest ten " +
+                            "moment, w którym warto się zatrzymać.",
+                    )
+                }
+
+                // --- etap 2: zapis
+                j.status = "Zapis ${changes.size} bajtów…"
+                j.pastPointOfNoReturn = true
+                var backup: ByteArray? = null
+                var readBack: ByteArray? = null
+                withCable("Zapis EEPROM-u — nie odłączaj niczego") { _, _, transport ->
+                    val kwp = KwpCommon(transport)
+                    kwp.WakeUp(
+                        tunetoolbox.kline.EcuModules.EngineAddress,
+                        evenParity = false,
+                        isStopRequested = { j.stopRequested.get() },
+                    )
+                    tunetoolbox.flash.Edc15VM(kwp, tunetoolbox.kline.EcuModules.EngineAddress)
+                        .ReadWriteEeprom(
+                            // Nazwa niepusta = rdzeń pobiera kopię zapasową PRZED zapisem.
+                            filename = suggestEepromBackupName(),
+                            addressValuePairs = changes,
+                            onPostWriteReadback = { image -> readBack = image },
+                            onEepromSaved = { _, image -> backup = image },
+                        )
+                }
+
+                // Kopia sprzed zapisu jest jedyną drogą powrotu — zostaje w pamięci aplikacji, żeby dało się
+                // ją zapisać na dysk z ekranu EEPROM, nawet gdy zapis się nie powiódł.
+                backup?.let {
+                    state.eepromBackup = it
+                    state.eepromBackupName = suggestEepromBackupName()
+                }
+
+                val problems = readBack?.let { eeprom.verifyWrite(it) }
+                when {
+                    readBack == null -> {
+                        j.status = "Zapis wykonany, ale sterownik nie zwrócił odczytu kontrolnego — sprawdź " +
+                            "zawartość osobnym odczytem."
+                        j.statusKind = FlashStatus.Warn
+                    }
+                    problems!!.isEmpty() -> {
+                        // Zapisane bajty stają się nowym stanem wyjściowym: od tej chwili edytor nie pokazuje
+                        // ich jako niezapisanych zmian.
+                        state.eepromAcceptChanges()
+                        j.percent = 100
+                        j.status = "Zapisano ${changes.size} bajtów i potwierdzono odczytem kontrolnym."
+                        j.statusKind = FlashStatus.Ok
+                    }
+                    else -> {
+                        problems.forEach { j.lines.add(it) }
+                        j.status = "Zapis wykonany, ale odczyt kontrolny nie zgadza się w ${problems.size} " +
+                            "miejscach — zajrzyj do logu."
+                        j.statusKind = FlashStatus.Fail
+                    }
+                }
+            } catch (e: Exception) {
+                j.status = e.message ?: "Zapis EEPROM-u nieudany: zajrzyj do logu."
+                j.statusKind = FlashStatus.Fail
+                throw e
+            } finally {
+                j.running = false
+                j.isWrite = false
+            }
+        }
+    }
+
+    /** Pyta o zgodę na zapis EEPROM-u, wypisując dokładnie, co się zmieni i pod jakimi adresami. */
+    fun confirmEepromWrite() {
+        val eeprom = state.eeprom
+        if (eeprom == null) {
+            state.toast = "Najpierw wczytaj albo odczytaj zrzut EEPROM-u."
+            return
+        }
+        val changes = eeprom.changeSummary()
+        if (changes.isEmpty()) {
+            state.toast = "W zrzucie nic nie zmieniono — nie ma czego zapisywać."
+            return
+        }
+        confirmOnUi(
+            "Zapisać EEPROM do sterownika?",
+            changes.joinToString("\n") { "• " + it } +
+                "\n\nZapisane zostaną wyłącznie te bajty — liczniki i dane adaptacyjne zostaną nietknięte.\n\n" +
+                "Przed zapisem aplikacja odczyta EEPROM i sprawdzi, czy numer immobilizera i VIN zgadzają się z " +
+                "tym zrzutem; przy niezgodności nie wyśle nic. Kopia sprzed zapisu zostanie pobrana " +
+                "automatycznie — zapisz ją na dysk od razu, bo to jedyna droga powrotu.",
+            "Zapisz", "Anuluj",
+        ) { startEepromWrite() }
+    }
+
     fun startRead() {
         val name = suggestEcuReadName()
         state.runJob("Odczyt pamięci sterownika…") {
@@ -791,6 +948,11 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     onClick = { startEepromRead() },
                     modifier = Modifier.heightIn(min = 40.dp),
                 ) { Text("Odczytaj EEPROM…", style = MaterialTheme.typography.labelLarge) }
+                // Zapis EEPROM-u zmienia immobilizer, przebieg albo kod logowania — czerwony, jak zapis wsadu.
+                DangerButton(
+                    "Zapisz EEPROM…",
+                    enabled = !busy && devices.isNotEmpty() && state.eeprom?.isModified == true,
+                ) { confirmEepromWrite() }
                 // Zapis do sterownika jest jedyną akcją w aplikacji, która może zniszczyć sterownik —
                 // ma własny, czerwony przycisk, żeby nie dało się go pomylić z odczytem.
                 DangerButton(
@@ -1154,6 +1316,9 @@ private fun ecuMayPostNotifications(context: android.content.Context): Boolean =
 
 private fun suggestEcuReadName(): String =
     "EDC15-read-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".bin"
+
+private fun suggestEepromBackupName(): String =
+    "EDC15-EEPROM-kopia-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".bin"
 
 private fun suggestEepromReadName(): String =
     "EDC15-EEPROM-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")) + ".bin"

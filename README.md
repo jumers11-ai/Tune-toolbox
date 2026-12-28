@@ -79,8 +79,23 @@ Immobilizer, przebieg, kod logowania (PIN), VIN i numer immobilizera z 512-bajto
 Każda wartość leży w dwóch kopiach — aplikacja zapisuje zawsze obie.
 
 Zrzut można wczytać z dysku albo **odczytać wprost ze sterownika** (ekran *Sterownik* → *Odczytaj EEPROM…*),
-tą samą drogą co odczyt wsadu: program ładowany do RAM-u sterownika, po surowym K-line. Zapisu do EEPROM-u w
-sterowniku nie ma i nie będzie, dopóki sam odczyt nie zostanie sprawdzony na prawdziwym sterowniku.
+tą samą drogą co odczyt wsadu: program ładowany do RAM-u sterownika, po surowym K-line. Zmiany można
+**zapisać z powrotem do sterownika** (*Sterownik* → *Zapisz EEPROM…*).
+
+**O sumach kontrolnych EEPROM-u.** Nad polami, które ten edytor zmienia, **sumy kontrolnej nie ma** — widać to
+na plikach odniesienia narzędzia źródłowego: zmiana immobilizera i zmiana przebiegu dają pliki różniące się
+wyłącznie bajtami tych pól. Spójności pilnują dwie inne rzeczy i obie są obsłużone: każda wartość leży w
+**dwóch kopiach**, które sterownik porównuje (aplikacja zapisuje zawsze obie i pokazuje, czy w odczytanym
+zrzucie są zgodne), a **rekordy immobilizera sprawdza i poprawia samo oprogramowanie sterownika** po starcie.
+Aplikacja podaje też CRC-32 i SHA-256 samego pliku — nie są częścią formatu, służą do odróżnienia dwóch
+zrzutów i do potwierdzenia zapisu.
+
+Co robi zapis do sterownika, po kolei: odczytuje EEPROM i **porównuje numer immobilizera oraz VIN** z
+edytowanym zrzutem (niezgodność = nic nie zostaje wysłane), pobiera **kopię sprzed zapisu**, wysyła
+**wyłącznie zmienione bajty** (liczniki i dane adaptacyjne zostają nietknięte), po czym odczytuje EEPROM
+jeszcze raz **w tej samej sesji, przed restartem** i porównuje bajt w bajt pod zapisanymi adresami. Odczyt
+kontrolny jest przed restartem dlatego, że po restarcie sterownik sam poprawia rekordy immobilizera i wynik
+mógłby się legalnie różnić.
 
 ### Rozmowa ze sterownikiem
 

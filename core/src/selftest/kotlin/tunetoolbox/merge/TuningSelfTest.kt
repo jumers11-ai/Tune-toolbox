@@ -630,8 +630,106 @@ private fun testNexumTemplate() {
     eq(beta.category, "Example group Z", "i tę samą kategorię co Zeta")
 }
 
+/** Spójność zrzutu, sumy pliku i wyliczanie zmian do zapisu w sterowniku. */
+private fun testEepromIntegrityAndWrite() {
+    val e = Edc15Eeprom.fromBytes(buildEeprom())
+
+    // Zdrowy zrzut: wszystkie pary kopii zgodne, zero ostrzeżeń.
+    val r = e.integrity()
+    eq(r.fields.size, 3, "trzy pola z parami kopii")
+    check(r.allCopiesMatch, "wszystkie kopie zgodne")
+    eq(r.warnings.size, 0, "i żadnych ostrzeżeń")
+    check(r.fields.none { it.modified }, "nic jeszcze nie zmienione")
+    eq(r.crc32, r.originalCrc32, "bez zmian suma pliku jest ta sama co wczytana")
+    eq(r.sha256.length, 64, "SHA-256 ma 64 znaki")
+    eq(r.crc32Text.length, 8, "CRC-32 pokazuje się ośmioma znakami")
+
+    // Sumy pliku są funkcją zawartości.
+    eq(
+        Edc15Eeprom.crc32Of(buildEeprom()),
+        Edc15Eeprom.crc32Of(buildEeprom()),
+        "ta sama zawartość daje tę samą sumę CRC-32",
+    )
+    check(
+        Edc15Eeprom.crc32Of(buildEeprom()) != Edc15Eeprom.crc32Of(buildEeprom(km = 1)),
+        "inna zawartość daje inną sumę",
+    )
+    check(
+        Edc15Eeprom.sha256Of(buildEeprom()) != Edc15Eeprom.sha256Of(buildEeprom(immoOn = false)),
+        "i to samo dla SHA-256",
+    )
+
+    // Nic nie zmienione = nic do zapisania w sterowniku.
+    eq(e.changedBytes().size, 0, "bez zmian nie ma czego zapisywać")
+    eq(e.changeSummary().size, 0, "i nie ma czego wypisać")
+
+    // Wyłączenie immobilizera: dokładnie dwa bajty, obie kopie.
+    e.setImmo(false)
+    val changes = e.changedBytes()
+    eq(changes.size, 2, "zmienione dwa bajty — obie kopie")
+    eq(
+        changes.map { it.first }.sorted(),
+        listOf(Edc15Eeprom.IMMO_OFFSET, Edc15Eeprom.IMMO_MIRROR_OFFSET).sorted(),
+        "i są to adresy obu kopii bajtu immobilizera",
+    )
+    check(changes.all { it.second == (Edc15Eeprom.IMMO_OFF.toInt() and 0xFF) }, "z wartością „wyłączony”")
+    eq(e.changeSummary().size, 1, "jedna zmiana opisana słowami")
+    check(e.changeSummary()[0].contains("Immobilizer"), "i mówi, czego dotyczy: ${e.changeSummary()[0]}")
+    check(e.integrity().fields.first { it.field == Edc15Eeprom.Field.Immobilizer }.modified, "pole oznaczone jako zmienione")
+    check(e.integrity().crc32 != e.integrity().originalCrc32, "suma pliku odbiega od wczytanej")
+
+    // Przebieg i kod logowania dokładają po dwie kopie.
+    e.setOdometerKm(250_000)
+    e.setLoginCode(1234)
+    val all = e.changedBytes()
+    check(all.size in 3..14, "zmienione bajty tylko w polach, które ruszyliśmy: ${all.size}")
+    check(
+        all.all { (addr, _) ->
+            addr == Edc15Eeprom.IMMO_OFFSET || addr == Edc15Eeprom.IMMO_MIRROR_OFFSET ||
+                addr in Edc15Eeprom.ODOMETER_OFFSET until Edc15Eeprom.ODOMETER_OFFSET + 4 ||
+                addr in Edc15Eeprom.ODOMETER_MIRROR_OFFSET until Edc15Eeprom.ODOMETER_MIRROR_OFFSET + 4 ||
+                addr in Edc15Eeprom.LOGIN_CODE_OFFSET until Edc15Eeprom.LOGIN_CODE_OFFSET + 2 ||
+                addr in Edc15Eeprom.LOGIN_CODE_MIRROR_OFFSET until Edc15Eeprom.LOGIN_CODE_MIRROR_OFFSET + 2
+        },
+        "i ANI JEDNEGO bajtu poza tymi polami: ${all.map { "0x%04X".format(it.first) }}",
+    )
+    eq(e.changeSummary().size, 3, "trzy zmiany opisane słowami")
+
+    // Weryfikacja zapisu: odczyt kontrolny zgodny pod zmienionymi adresami przechodzi…
+    val written = e.toByteArray()
+    eq(e.verifyWrite(written).size, 0, "odczyt kontrolny zgodny z tym, co wysłano")
+
+    // …a różnica POZA zmienionymi adresami nie jest błędem: sterownik prowadzi tam własne liczniki.
+    val drifted = written.copyOf()
+    drifted[0x100] = (drifted[0x100] + 7).toByte()
+    eq(e.verifyWrite(drifted).size, 0, "zmiana poza zapisanymi adresami nie jest zgłaszana")
+
+    // Różnica POD zmienionym adresem jest błędem i jest nazwana z adresem.
+    val broken = written.copyOf()
+    broken[Edc15Eeprom.IMMO_OFFSET] = 0x00
+    val problems = e.verifyWrite(broken)
+    eq(problems.size, 1, "jedna niezgodność")
+    check(problems[0].contains("%04X".format(Edc15Eeprom.IMMO_OFFSET)), "z adresem: ${problems[0]}")
+
+    // Obcięty odczyt kontrolny to osobny, jasny błąd.
+    val short = e.verifyWrite(ByteArray(256))
+    eq(short.size, 1, "obcięty odczyt kontrolny to jeden błąd")
+    check(short[0].contains("256"), "z podaną długością: ${short[0]}")
+
+    // Rozjechane kopie w odczytanym zrzucie są widoczne w raporcie.
+    val odd = buildEeprom()
+    odd[Edc15Eeprom.LOGIN_CODE_MIRROR_OFFSET] = 0x00
+    val oddReport = Edc15Eeprom.fromBytes(odd).integrity()
+    check(!oddReport.allCopiesMatch, "rozjechane kopie wykryte")
+    check(
+        !oddReport.fields.first { it.field == Edc15Eeprom.Field.LoginCode }.copiesMatch,
+        "i wiadomo, które pole",
+    )
+}
+
 fun main() {
     testEeprom()
+    testEepromIntegrityAndWrite()
     testSwitches()
     testMapTools()
     testEngineTable()
