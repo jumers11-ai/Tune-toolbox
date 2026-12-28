@@ -32,7 +32,7 @@ W repozytorium **nie ma skompilowanych plików**: zbudowanie aplikacji na Androi
 za Ciebie GitHub Actions przy pierwszym wypchnięciu:
 
 1. Wypchnij repozytorium na GitHuba.
-2. Zakładka **Actions** → przebieg **Build APK** → artefakt `Tune-toolbox-debug-apk`.
+2. Zakładka **Actions** → przebieg **Build APK** → artefakt `VAG-ANYTHING-TOOL-debug-apk`.
 3. Tag `v*` dodatkowo doczepia APK do wydania.
 
 Lokalnie, jeśli masz SDK Androida:
@@ -41,7 +41,8 @@ Lokalnie, jeśli masz SDK Androida:
 ./gradlew :app:assembleDebug
 ```
 
-Testy rdzenia nie potrzebują SDK ani frameworku testowego — idą samodzielnym kompilatorem Kotlina:
+Testy rdzenia nie są uruchamiane w CI (buduje się tam samo APK). Nie potrzebują SDK ani frameworku
+testowego — idą samodzielnym kompilatorem Kotlina:
 
 ```bash
 KOTLINC=/ścieżka/do/kotlinc tools/run-selftests.sh
@@ -138,7 +139,7 @@ Części na MIT zachowują swoje noty — zobacz [NOTICE.md](NOTICE.md).
 | Strojenie na żywo (mapy w RAM-ie) | **Nie istnieje.** Brakuje łatki przekierowującej odczyt mapy na bufor w RAM-ie — sam zapis do RAM-u mapy nie zmieni |
 
 Rdzeń jest czystym Kotlinem bez zależności i ma własne testy (`core/src/selftest`): **31 zestawów, około
-399 tysięcy sprawdzeń**, uruchamianych w CI przy każdym wypchnięciu. Testy nowych części tego połączenia
+399 tysięcy sprawdzeń**, uruchamiane poleceniem wyżej. Testy nowych części tego połączenia
 (`MergeSelfTest`, `TuningSelfTest`) to 392 sprawdzenia — w tym to, że każda operacja, która czegoś **nie
 rozpoznaje**, nie zapisuje do pliku ani jednego bajtu.
 
